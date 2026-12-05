@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Invoices | Project #39</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <p class="eyebrow">Project #39</p>
+      <h1>Invoices</h1>
+      <p class="lead">Create an invoice, download a PDF, get paid.</p>
+    </header>
+
+    <form id="form" class="panel">
+      <div class="grid">
+        <label class="field"><span>Client</span><input id="client" required placeholder="Hope Haven" /></label>
+        <label class="field"><span>Email</span><input id="email" type="email" placeholder="hello@example.com" /></label>
+        <label class="field"><span>Issue date</span><input id="issue" type="date" /></label>
+        <label class="field"><span>Due date</span><input id="due" type="date" /></label>
+        <label class="field"><span>Currency</span>
+          <select id="currency"><option>RWF</option><option>USD</option><option>EUR</option><option>KES</option></select>
+        </label>
+      </div>
+
+      <h2>Line items</h2>
+      <div id="items" class="items"></div>
+      <button type="button" id="addItem" class="ghost">Add line item</button>
+
+      <label class="field wide"><span>Notes</span><input id="notes" placeholder="Payment terms, thank-you note..." /></label>
+
+      <div class="actions">
+        <button type="submit" class="primary">Create invoice</button>
+      </div>
+    </form>
+
+    <section class="panel">
+      <h2>Saved invoices</h2>
+      <ul id="list" class="list"></ul>
+      <p id="empty" class="muted">No invoices yet.</p>
+    </section>
+
+    <p class="credit">Manzi's 100 Projects Roadmap</p>
+  </main>
+
+  <script>
+    const itemsEl = document.getElementById("items");
+    const listEl = document.getElementById("list");
+    const emptyEl = document.getElementById("empty");
+    const form = document.getElementById("form");
+
+    function itemRow() {
+      const row = document.createElement("div");
+      row.className = "item";
+      row.innerHTML =
+        '<input class="desc" placeholder="Description" />' +
+        '<input class="qty" type="number" min="1" step="1" value="1" placeholder="Qty" />' +
+        '<input class="price" type="number" min="0" step="0.01" placeholder="Unit price" />';
+      return row;
+    }
+
+    function addItem() {
+      itemsEl.appendChild(itemRow());
+    }
+
+    function money(value, currency) {
+      return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value) + " " + currency;
+    }
+
+    function invoiceRow(invoice) {
+      const li = document.createElement("li");
+
+      const info = document.createElement("div");
+      info.className = "info";
+      const title = document.createElement("strong");
+      title.textContent = invoice.number + " - " + invoice.client;
+      const meta = document.createElement("span");
+      meta.textContent = invoice.issue_date + " - " + money(invoice.total, invoice.currency) + " - " + (invoice.paid ? "Paid" : "Unpaid");
+      info.append(title, meta);
+
+      const actions = document.createElement("div");
+      actions.className = "actions";
+
+      const pdf = document.createElement("a");
+      pdf.className = "button";
+      pdf.href = "/api/invoices/" + invoice.id + "/pdf";
+      pdf.textContent = "PDF";
+
+      const paid = document.createElement("button");
+      paid.textContent = invoice.paid ? "Mark unpaid" : "Mark paid";
+      paid.addEventListener("click", async () => {
+        await fetch("/api/invoices/" + invoice.id, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ paid: !invoice.paid })
+        });
+        load();
+      });
+
+      actions.append(pdf, paid);
+      li.append(info, actions);
+      return li;
+    }
+
+    async function load() {
+      const response = await fetch("/api/invoices");
+      const invoices = await response.json();
+      listEl.replaceChildren(...invoices.map(invoiceRow));
+      emptyEl.hidden = invoices.length > 0;
+    }
+
+    document.getElementById("addItem").addEventListener("click", addItem);
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+
+      const items = Array.from(itemsEl.querySelectorAll(".item")).map((row) => ({
+        description: row.querySelector(".desc").value,
+        quantity: Number(row.querySelector(".qty").value),
+        unit_price: Number(row.querySelector(".price").value)
+      })).filter((item) => item.description && item.quantity > 0);
+
+      const payload = {
+        client: document.getElementById("client").value,
+        email: document.getElementById("email").value,
+        issue_date: document.getElementById("issue").value || new Date().toISOString().slice(0, 10),
+        due_date: document.getElementById("due").value || new Date().toISOString().slice(0, 10),
+        currency: document.getElementById("currency").value,
+        items,
+        notes: document.getElementById("notes").value
+      };
+
+      const response = await fetch("/api/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+
+      if (!response.ok) {
+        const data = await response.json();
+        return alert(data.error);
+      }
+
+      form.reset();
+      itemsEl.replaceChildren(itemRow());
+      load();
+    });
+
+    itemsEl.appendChild(itemRow());
+    load();
+  </script>
+</body>
+</html>
